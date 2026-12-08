@@ -1,6 +1,6 @@
 # canvas-cli
 
-Query Canvas LMS from a terminal. Use readable tables for quick checks and compact JSON for shell scripts or agents. The CLI uses read-only Canvas requests. File sync writes course materials to a local directory you choose.
+Query Canvas LMS from a terminal. Use readable tables for quick checks and compact JSON for shell scripts or agents. Built-in commands read Canvas data. The generic API command uses GET and asks for human confirmation before sending a request with a known side effect. File sync writes course materials to a local directory you choose.
 
 ## Build and configure
 
@@ -57,10 +57,25 @@ The CLI reads the current directory's exact `.env`. It applies configuration per
 | `canvas grades --course 1234` | Show the latest 20 visible graded assignments. |
 | `canvas files --course 1234` | List file IDs, names, sizes and update times. |
 | `canvas files --course 1234 --download --out ./CS101` | Sync the course files into `./CS101`. |
+| `canvas api /api/v1/courses/1234/modules` | Query a Canvas GET endpoint and print its JSON response. |
 
 Append `--json` for one compact value on stdout. Lists return arrays, including `[]` for an empty result. Missing values such as hidden grades or undated assignments are `null`. Times in JSON use RFC 3339. Text uses local time. Diagnostics go to stderr. Run `canvas <command> --help` for command examples.
 
 The default `todo` also keeps overdue and undated items in the personal list. `--days` excludes both. Assignments with uncertain submission status, such as some paper or external tool submissions, stay out of the supplemental scan. A partial todo result remains on stdout with a warning for each failed lookup on stderr.
+
+## Generic API queries
+
+Start with a built-in command for its smaller output. For other resources, find the endpoint and parameters in the [Canvas API quick reference](docs/canvas-api-reference.md).
+
+```sh
+canvas api /api/v1/courses/1234/modules
+canvas api /api/v1/courses/1234 -q 'include[]=syllabus_body' -q 'include[]=term' --raw
+canvas api /api/v1/courses/1234/modules -q 'per_page=50' --paginate --json
+```
+
+Use paths under `/api/v1/` on the configured Canvas origin. Repeat `-q` to add parameters. Use `-X GET` if you want to specify the method explicitly. The default output is indented JSON. `--raw` and `--json` produce compact JSON. `--paginate` collects all array pages in memory. Request only the pages and fields you need.
+
+The CLI rejects method overrides, credentials and impersonation parameters in the query, as well as cross-origin pagination and redirects. Known side effects require confirmation from terminal input with prompts visible on stderr. Enter `y` or `yes` to approve a displayed request. Other answers, EOF and piped input leave it unconfirmed. New or institution-specific GET endpoints may have side effects beyond the documented checks.
 
 ## File sync
 
