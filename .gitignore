@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+/bin/
+/canvas
+*.test
+*.out
+.DS_Store
+.idea/
