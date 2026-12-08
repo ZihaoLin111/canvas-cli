@@ -39,7 +39,6 @@ func NewClient(baseURL, token string, httpClient *http.Client) (*Client, error) 
 	if c.http.Timeout <= 0 || c.http.Timeout > requestTimeout {
 		c.http.Timeout = requestTimeout
 	}
-	c.http.CheckRedirect = c.checkRedirect
 	return c, nil
 }
 
@@ -56,53 +55,27 @@ func (c *Client) apiURL(endpoint string, query url.Values) *url.URL {
 	return &u
 }
 
-func (c *Client) validateRequest(method string, target *url.URL) error {
-	if method != http.MethodGet {
-		return &Error{Kind: ResponseError, message: "Canvas client only supports GET requests"}
-	}
-	if !SameOrigin(c.base, target) || target.User != nil {
-		return &Error{Kind: ResponseError, message: "Canvas request left the configured origin"}
-	}
-	route, isAPI := strings.CutPrefix(target.Path, c.base.Path+"/api/v1/")
-	if target.Opaque != "" || target.Fragment != "" || !cleanPath(target.Path) || !isAPI {
-		return &Error{Kind: ResponseError, message: "Canvas request must stay within the REST API path"}
-	}
-	// Redirects and pagination links are provided by Canvas and can change the endpoint.
-	// Phase 1 has no interactive flow, so known state-changing GET routes are refused.
-	if !isReadOnlyRoute(route, target.Query()) {
-		return &Error{Kind: ResponseError, message: "Canvas endpoint can change server state and requires human confirmation"}
-	}
-	return nil
-}
-
-func isReadOnlyRoute(route string, query url.Values) bool {
-	route = strings.TrimSuffix(strings.TrimSuffix(route, "/"), ".json")
-	parts := strings.Split(route, "/")
-	if len(parts) == 2 && parts[0] == "conversations" && parts[1] != "unread_count" {
-		markRead := query["auto_mark_as_read"]
-		return len(markRead) == 1 && markRead[0] == "false"
-	}
-	return len(parts) != 4 || (parts[0] != "courses" && parts[0] != "groups") ||
-		parts[2] != "folders" || parts[3] != "media"
-}
-
-func (c *Client) checkRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 {
-		return &Error{Kind: ResponseError, message: "Canvas returned too many redirects"}
-	}
-	if err := c.validateRequest(req.Method, req.URL); err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	return nil
-}
-
 // get returns a successful response. The caller owns its body.
 func (c *Client) get(ctx context.Context, target *url.URL) (*http.Response, error) {
-	if err := c.validateRequest(http.MethodGet, target); err != nil {
-		return nil, err
+	return c.getWithConfirmation(ctx, target, nil)
+}
+
+func (c *Client) getWithConfirmation(ctx context.Context, target *url.URL, confirm ConfirmAPI) (*http.Response, error) {
+	client := c.http
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return &Error{Kind: ResponseError, message: "Canvas returned too many redirects"}
+		}
+		if err := c.authorizeAPIRequest(req.Context(), req.Method, req.URL, confirm); err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.token)
+		return nil
 	}
 	for attempt := 0; ; attempt++ {
+		if err := c.authorizeAPIRequest(ctx, http.MethodGet, target, confirm); err != nil {
+			return nil, err
+		}
 		if err := c.limits.wait(ctx); err != nil {
 			return nil, err
 		}
@@ -113,7 +86,7 @@ func (c *Client) get(ctx context.Context, target *url.URL) (*http.Response, erro
 		req.Header.Set("Authorization", "Bearer "+c.token)
 		req.Header.Set("Accept", "application/json")
 
-		res, err := c.http.Do(req)
+		res, err := client.Do(req)
 		if err != nil {
 			var canvasErr *Error
 			if errors.As(err, &canvasErr) {

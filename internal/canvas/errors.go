@@ -11,6 +11,7 @@ const (
 	ResponseError ErrorKind = iota
 	PermissionError
 	ConnectionError
+	ArgumentError
 )
 
 // Error describes a failure without including server response bodies or request URLs.

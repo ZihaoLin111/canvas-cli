@@ -96,7 +96,7 @@ func TestRequestGuard(t *testing.T) {
 		t.Error("unexpected HTTP request")
 	})
 	for _, method := range []string{"POST", "PUT", "DELETE", "HEAD"} {
-		if err := c.validateRequest(method, c.apiURL("/users/self", nil)); err == nil {
+		if err := c.authorizeAPIRequest(t.Context(), method, c.apiURL("/users/self", nil), nil); err == nil {
 			t.Errorf("validateRequest accepted %s", method)
 		}
 	}

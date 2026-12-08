@@ -2,6 +2,7 @@ package canvas
 
 import (
 	"context"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -17,7 +18,10 @@ func listPages[T any](ctx context.Context, c *Client, endpoint string, query url
 		query = make(url.Values)
 	}
 	query.Set("per_page", "100")
-	target := c.apiURL(endpoint, query)
+	return collectPages(ctx, c, c.apiURL(endpoint, query), nil, decodeArrayPage[T])
+}
+
+func collectPages[T any](ctx context.Context, c *Client, target *url.URL, confirm ConfirmAPI, decode func(context.Context, io.Reader) ([]T, error)) ([]T, error) {
 	results := make([]T, 0)
 	seen := make(map[string]bool)
 
@@ -27,7 +31,7 @@ func listPages[T any](ctx context.Context, c *Client, endpoint string, query url
 			return nil, paginationCycle()
 		}
 		seen[requested] = true
-		res, err := c.get(ctx, target)
+		res, err := c.getWithConfirmation(ctx, target, confirm)
 		if err != nil {
 			return nil, err
 		}
@@ -42,14 +46,10 @@ func listPages[T any](ctx context.Context, c *Client, endpoint string, query url
 		} else {
 			seen[actual] = true
 		}
-		var page []T
-		err = decodeJSON(ctx, res.Body, &page)
+		page, err := decode(ctx, res.Body)
 		res.Body.Close()
 		if err != nil {
 			return nil, err
-		}
-		if page == nil {
-			return nil, &Error{Kind: ResponseError, message: "Canvas pagination expected a JSON array"}
 		}
 		results = append(results, page...)
 
@@ -70,9 +70,24 @@ func listPages[T any](ctx context.Context, c *Client, endpoint string, query url
 	}
 }
 
+func decodeArrayPage[T any](ctx context.Context, body io.Reader) ([]T, error) {
+	var page []T
+	if err := decodeJSON(ctx, body, &page); err != nil {
+		return nil, err
+	}
+	if page == nil {
+		return nil, expectedArray()
+	}
+	return page, nil
+}
+
+func expectedArray() error {
+	return &Error{Kind: ResponseError, message: "Canvas pagination expected a JSON array"}
+}
+
 func pageKey(u *url.URL) string {
 	port := strconv.FormatUint(httpsPort(u), 10)
-	return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port) + u.RequestURI()
+	return u.Scheme + "://" + net.JoinHostPort(apiHostname(u), port) + u.RequestURI()
 }
 
 func paginationCycle() error {

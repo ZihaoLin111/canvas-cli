@@ -56,6 +56,8 @@ func run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.W
 			return 3
 		case canvas.ConnectionError:
 			return 4
+		case canvas.ArgumentError:
+			return 2
 		default:
 			return 1
 		}
@@ -120,7 +122,8 @@ func newRoot(load func() (config.Config, error), httpClient *http.Client) *cobra
 	})
 
 	root.AddCommand(newAuthCommand(query), newCoursesCommand(query), newTodoCommand(query),
-		newAssignmentsCommand(query), newAssignmentCommand(query), newGradesCommand(query), newFilesCommand(query))
+		newAssignmentsCommand(query), newAssignmentCommand(query), newGradesCommand(query),
+		newFilesCommand(query), newAPICommand(query))
 	return root
 }
 

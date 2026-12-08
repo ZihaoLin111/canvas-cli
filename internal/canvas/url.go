@@ -6,12 +6,15 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"golang.org/x/net/idna"
 )
 
 // ParseBaseURL validates and normalizes a Canvas installation URL.
 func ParseBaseURL(value string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(value))
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
+	if err != nil || u.Scheme != "https" || apiHostname(u) == "" ||
 		u.Opaque != "" || u.User != nil || u.ForceQuery || u.RawQuery != "" ||
 		strings.Contains(value, "#") {
 		return nil, errBaseURL
@@ -33,8 +36,25 @@ var errBaseURL = errors.New("CANVAS_BASE_URL must be a valid HTTPS installation 
 
 // SameOrigin compares HTTPS origins, including the effective port.
 func SameOrigin(a, b *url.URL) bool {
-	return a != nil && b != nil && a.Scheme == "https" && b.Scheme == "https" &&
-		strings.EqualFold(a.Hostname(), b.Hostname()) && httpsPort(a) == httpsPort(b)
+	if a == nil || b == nil || a.Scheme != "https" || b.Scheme != "https" {
+		return false
+	}
+	host := apiHostname(a)
+	return host != "" && host == apiHostname(b) && httpsPort(a) == httpsPort(b)
+}
+
+// Compare the ASCII hostname net/http will send to DNS. Unicode case folding
+// alone can treat two distinct IDNA names as the same origin.
+func apiHostname(u *url.URL) string {
+	host := u.Hostname()
+	if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
+		ascii, err := idna.Lookup.ToASCII(host)
+		if err != nil {
+			return ""
+		}
+		host = ascii
+	}
+	return strings.ToLower(host)
 }
 
 func httpsPort(u *url.URL) uint64 {
