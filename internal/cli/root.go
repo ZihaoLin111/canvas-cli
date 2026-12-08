@@ -9,7 +9,6 @@ import (
 
 	"canvas-cli/internal/canvas"
 	"canvas-cli/internal/config"
-	"canvas-cli/internal/format"
 
 	"github.com/spf13/cobra"
 )
@@ -75,6 +74,20 @@ func (e *commandError) Error() string { return e.message }
 
 func newRoot(load func() (config.Config, error), httpClient *http.Client) *cobra.Command {
 	var asJSON bool
+	query := queryCommand{
+		asJSON: &asJSON,
+		open: func() (*canvas.Client, error) {
+			cfg, err := load()
+			if err != nil {
+				return nil, &commandError{code: 2, message: err.Error()}
+			}
+			client, err := canvas.NewClient(cfg.BaseURL, cfg.APIToken, httpClient)
+			if err != nil {
+				return nil, &commandError{code: 2, message: err.Error()}
+			}
+			return client, nil
+		},
+	}
 	root := &cobra.Command{
 		Use:           "canvas",
 		Short:         "Query Canvas LMS from your terminal",
@@ -106,39 +119,8 @@ func newRoot(load func() (config.Config, error), httpClient *http.Client) *cobra
 		},
 	})
 
-	auth := &cobra.Command{
-		Use:   "auth",
-		Short: "Check Canvas credentials",
-		Args:  cobra.NoArgs,
-		RunE:  showHelp,
-	}
-	check := &cobra.Command{
-		Use:     "check",
-		Short:   "Verify Canvas credentials and show the authenticated user",
-		Long:    "Verify the configured Canvas URL and API token, then show the authenticated user's name and email address.",
-		Example: "  canvas auth check\n  canvas auth check --json",
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := load()
-			if err != nil {
-				return &commandError{code: 2, message: err.Error()}
-			}
-			client, err := canvas.NewClient(cfg.BaseURL, cfg.APIToken, httpClient)
-			if err != nil {
-				return &commandError{code: 2, message: err.Error()}
-			}
-			user, err := client.CurrentUser(cmd.Context())
-			if err != nil {
-				return err
-			}
-			if err := format.WriteCurrentUser(cmd.OutOrStdout(), user, asJSON); err != nil {
-				return &commandError{code: 1, message: "could not write the Canvas result"}
-			}
-			return nil
-		},
-	}
-	auth.AddCommand(check)
-	root.AddCommand(auth)
+	root.AddCommand(newAuthCommand(query), newCoursesCommand(query), newTodoCommand(query),
+		newAssignmentsCommand(query), newAssignmentCommand(query), newGradesCommand(query))
 	return root
 }
 
