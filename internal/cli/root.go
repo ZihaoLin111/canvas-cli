@@ -120,7 +120,7 @@ func newRoot(load func() (config.Config, error), httpClient *http.Client) *cobra
 	})
 
 	root.AddCommand(newAuthCommand(query), newCoursesCommand(query), newTodoCommand(query),
-		newAssignmentsCommand(query), newAssignmentCommand(query), newGradesCommand(query))
+		newAssignmentsCommand(query), newAssignmentCommand(query), newGradesCommand(query), newFilesCommand(query))
 	return root
 }
 
